@@ -1,19 +1,18 @@
-"""3D OpenGL front end for D-ARCADE-Tron-Lightcycle.py (keep both files together).
-Game rules and AI come from the original file; this file does rendering,
-cameras, key bindings and crash physics. " = settings, ESC = quit/back."""
 import importlib.util, json, math, os, random, sys
 import pygame
-import ai
-import mesh
-import music
-import scenery
 from OpenGL.GL import *
 from OpenGL.GLU import gluPerspective, gluLookAt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-spec = importlib.util.spec_from_file_location("core", os.path.join(HERE, "D-ARCADE-Tron-Lightcycle.py"))
+LEGACY_DIR = os.path.join(HERE, "Legacy")
+MODELS_DIR = os.path.join(HERE, "Models")
+RESOURCE_DIR = os.path.join(HERE, "Resource")
+sys.path.insert(0, RESOURCE_DIR)
+import ai, mesh, music, scenery
+spec = importlib.util.spec_from_file_location("core", os.path.join(LEGACY_DIR, "D-ARCADE-Tron-Lightcycle.py"))
 core = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(core)
+core.HIGHSCORE_FILE = os.path.join(HERE, "highscores.csv")
 
 W, H = 1280, 720
 core.GRID_W, core.GRID_H = 160, 120          # 4x the original area
@@ -149,7 +148,7 @@ def build_arena():
 
 # -- meshes -------------------------------------------------------------------
 def wheel(x, color):
-    """Hubless wheel in the X/Y plane, centred at (x, .55)."""
+    #Hubless wheel in the X/Y plane, centred at (x, .55).
     n, ro, ri, t = 20, .55, .34, .22
     pt = lambda i, r, z: (x + math.cos(i / n * math.tau) * r, .55 + math.sin(i / n * math.tau) * r, z)
     glBegin(GL_QUADS)
@@ -168,7 +167,7 @@ def wheel(x, color):
 
 
 def draw_bike(color):
-    """Faces +X, about 2.4 cells long (before scaling), no rider."""
+    # Faces +X, about 2.4 cells long (before scaling), no rider.
     wheel(-.75, color); wheel(.85, color)
     profile = [(-1.15, .95), (-.5, 1.12), (.15, .85), (.75, 1.18), (1.3, .8), (.6, .45), (-.55, .45)]
     t = .36
@@ -193,9 +192,9 @@ def draw_bike(color):
 
 
 def load_bikes():
-    """One display list per colour; falls back to the built-in mesh."""
+    # One display list per colour; falls back to the built-in mesh.
     for name in MODEL_FILES:
-        path = os.path.join(HERE, name)
+        path = os.path.join(MODELS_DIR, name)
         if os.path.exists(path):
             try:
                 model = mesh.Model(path, yaw=MODEL_YAW)
@@ -281,7 +280,7 @@ def draw_trail(p, color, frac):
 
 
 def bike_pose(p, frac):
-    """Head position interpolated between the previous and current cell."""
+    # Head position interpolated between the previous and current cell.
     x, z = p.pos
     dx, dz = p.direction.value
     back = (1 - frac) if len(p.trail_order) > 1 else 0
@@ -360,7 +359,7 @@ class Game:
         glFogfv(GL_FOG_COLOR, (.03, .012, .02, 1))
         self.arena, self.overlay = build_arena(), Overlay()
         self.bikes = load_bikes()
-        self.scenery = scenery.Scenery(HERE)
+        self.scenery = scenery.Scenery(MODELS_DIR)
         self.style = 0
         core.TICK_RATE = load_speed()
         self.keys, self.cams, self.mode = load_settings()
@@ -368,7 +367,7 @@ class Game:
         self.scores = core.load_scores()
         self.menu, self.sel, self.waiting, self.notice = False, 0, False, ""
         self.running = True
-        self.music = music.Music(HERE)
+        self.music = music.Music(RESOURCE_DIR)
         self.reset()
 
     def reset(self):
@@ -382,7 +381,8 @@ class Game:
         self.cheated = False
         self.apply_god()
 
-    def apply_god(self):
+    def apply_god(self): 
+           # Totally not God mode.
         p = self.players[0]
         if self.god:
             p.check_collision = lambda others: None      # trails no longer hurt
@@ -391,7 +391,8 @@ class Game:
             p.__dict__.pop("check_collision", None)
 
     def keep_inside(self):
-        """God mode: turn away from the arena edge instead of leaving it."""
+        # Totally not God mode.
+
         p = self.players[0]
         if not (self.god and p.alive):
             return
