@@ -11,7 +11,7 @@ LEGACY_DIR = os.path.join(HERE, "Legacy")
 MODELS_DIR = os.path.join(HERE, "Models")
 RESOURCE_DIR = os.path.join(HERE, "Resource")
 sys.path.insert(0, RESOURCE_DIR)
-import ai, frontend, mesh, modes, music, scenery
+import ai, frontend, mesh, modes, scenery
 spec = importlib.util.spec_from_file_location("core", os.path.join(LEGACY_DIR, "D-ARCADE-Tron-Lightcycle.py"))
 core = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(core)
@@ -352,7 +352,7 @@ class Camera:
         self.eye = tuple(o + (n - o) * k for o, n in zip(self.eye, eye))
         self.target = tuple(o + (n - o) * k for o, n in zip(self.target, target))
         glMatrixMode(GL_PROJECTION); glLoadIdentity()
-        gluPerspective(65 if mode == "CHASE" else 50, aspect, .3, 1000)
+        gluPerspective(65 if mode == "CHASE" else 50, aspect, .3, 1500)
         glMatrixMode(GL_MODELVIEW); glLoadIdentity()
         gluLookAt(*self.eye, *self.target, 0, 1, 0)
 
@@ -417,7 +417,7 @@ class Game:
         self.scores = core.load_scores()
         self.menu, self.sel, self.waiting, self.notice = False, 0, False, ""
         self.running = True
-        self.music = music.Music(RESOURCE_DIR)
+       #self.music = music.Music(RESOURCE_DIR)
         self.reset()
 
     def resize(self, count):
