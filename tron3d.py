@@ -1,7 +1,7 @@
 """3D OpenGL front end for D-ARCADE-Tron-Lightcycle.py (in the Legacy folder).
 Game rules and AI come from the original file; this file does rendering,
 cameras, key bindings and crash physics. " = settings, ESC = quit/back."""
-import importlib.util, json, math, os, random, sys
+import importlib.util, json, math, os, random, re, sys
 import pygame
 from OpenGL.GL import *
 from OpenGL.GLU import gluPerspective, gluLookAt
@@ -11,7 +11,7 @@ LEGACY_DIR = os.path.join(HERE, "Legacy")
 MODELS_DIR = os.path.join(HERE, "Models")
 RESOURCE_DIR = os.path.join(HERE, "Resource")
 sys.path.insert(0, RESOURCE_DIR)
-import ai, frontend, mesh, modes, scenery
+import ai, frontend, gridfont, lanpage, mesh, modes, music, scenery
 spec = importlib.util.spec_from_file_location("core", os.path.join(LEGACY_DIR, "D-ARCADE-Tron-Lightcycle.py"))
 core = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(core)
@@ -358,19 +358,50 @@ class Camera:
 
 
 # -- 2D overlay -----------------------------------------------------------------
+def find_font():
+    """A Tron-style font placed in Resource: tron.ttf or tron.otf."""
+    for name in ("tron.ttf", "tron.otf", "Tron.ttf", "Tron.otf"):
+        path = os.path.join(RESOURCE_DIR, name)
+        if os.path.exists(path):
+            return path
+    return None
+
+
 class Overlay:
+    CELL = 11                                    # column width used to line text up
+
     def __init__(self):
         self.surf = pygame.Surface((W, H), pygame.SRCALPHA)
-        self.font = pygame.font.SysFont("consolas", 20)
-        self.big = pygame.font.SysFont("consolas", 36, bold=True)
+        self.font = gridfont.GridFont(11, 8, 13, 2)     # monospaced, so columns line up
+        self.big = gridfont.GridFont(26, 19, 28, 4)
+        self.custom = False
+        path = find_font()
+        if path:
+            try:
+                self.font, self.big = pygame.font.Font(path, 16), pygame.font.Font(path, 34)
+                self.custom = True
+            except (OSError, pygame.error) as err:
+                print(f"Could not load {path}: {err}")
         self.tex = glGenTextures(1)
         glBindTexture(GL_TEXTURE_2D, self.tex)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, None)
 
     def text(self, s, y, x=None, color=(220, 240, 250), big=False):
-        img = (self.big if big else self.font).render(s, True, color)
-        self.surf.blit(img, (W // 2 - img.get_width() // 2 if x is None else x, y))
+        font = self.big if big else self.font
+        if not self.custom or x is None or big:
+            img = font.render(s, True, color)
+            self.surf.blit(img, (W // 2 - img.get_width() // 2 if x is None else x, y))
+            return
+        # proportional font: keep columns (separated by 2+ spaces) where they belong
+        parts = list(re.finditer(r"\S+(?: \S+)*", s))
+        for i, m in enumerate(parts):
+            img = font.render(m.group(), True, color)
+            if i + 1 < len(parts):
+                room = (parts[i + 1].start() - m.start()) * self.CELL - 6
+                if img.get_width() > room > 0:
+                    img = pygame.transform.smoothscale(img, (room, img.get_height()))
+            self.surf.blit(img, (x + m.start() * self.CELL, y))
 
     def flush(self):
         glDisable(GL_DEPTH_TEST); glEnable(GL_TEXTURE_2D)
@@ -411,13 +442,14 @@ class Game:
         PROFILE["name"] = load_name()
         self.front = frontend.FrontEnd(self, sys.modules[__name__])
         self.screen = None if self.net else "main"       # LAN starts straight in the lobby
+        self.lan = lanpage.LanPage(self, sys.modules[__name__])
         pygame.joystick.init()
         self.pads = [pygame.joystick.Joystick(i) for i in range(pygame.joystick.get_count())]
         self.size = None
         self.scores = core.load_scores()
         self.menu, self.sel, self.waiting, self.notice = False, 0, False, ""
         self.running = True
-       #self.music = music.Music(RESOURCE_DIR)
+        self.music = music.Music(RESOURCE_DIR)
         self.reset()
 
     def resize(self, count):
@@ -553,7 +585,7 @@ class Game:
             return
         if k == pygame.K_ESCAPE:
             if self.net:
-                self.running = False
+                self.lan.open()
             else:
                 self.front.open(not self.over)
         elif menu_key:
@@ -623,7 +655,7 @@ class Game:
             self.seat_ability(p, e.button == 0)
 
     def update(self, dt):
-        if self.screen:
+        if self.screen and not self.net:
             return                              # paused behind the menus
         held = pygame.key.get_pressed()
         cfg = self.cams[CAMS[self.mode]]
@@ -804,6 +836,56 @@ class Game:
     def save_before_exit(self):
         pass                                  # LAN clients restore their own settings
 
+    def row_at(self, pos):
+        """Index of the main-menu or settings row under the mouse, else None."""
+        x, y = pos
+        if self.menu:
+            top, step, count, right = 92, 26, len(ACTIONS) + 6, 490
+        elif self.screen == "main":
+            top, step, count, right = 190, 42, len(self.front.rows()), 460
+        else:
+            return None
+        i = (y - top + 5) // step
+        return i if 20 <= x <= right and 0 <= i < count else None
+
+    def press_key(self, key):
+        self.on_key(pygame.event.Event(pygame.KEYDOWN, key=key, unicode=""))
+
+    def on_hover(self, pos):
+        i = self.row_at(pos)
+        if self.menu:
+            if i is not None and not self.waiting:
+                self.sel = i
+        elif self.screen == "main":
+            if i is not None and not self.front.editing:
+                self.front.sel = i
+        elif self.screen == "lan" and not self.lan.tutorial:
+            for n in range(len(lanpage.BUTTONS)):
+                if self.lan.button_rect(n).collidepoint(pos):
+                    self.lan.button = n
+
+    def on_click(self, pos, button=1):
+        """Mouse works beside the keys. Right click steps a value backwards."""
+        i = self.row_at(pos)
+        if self.menu:
+            if self.waiting:                             # a click cancels rebinding
+                self.waiting, self.notice = False, ""
+            elif i is not None:
+                self.sel = i
+                self.press_key(pygame.K_RETURN)
+            elif pos[1] >= H - 70:                       # the "back" line
+                self.press_key(pygame.K_ESCAPE)
+        elif self.screen == "main":
+            if self.front.editing:
+                self.press_key(pygame.K_RETURN)
+            elif i is not None:
+                self.front.sel = i
+                self.front.choose(self.front.rows()[i][0], -1 if button == 3 else 1, True)
+        elif self.screen == "info":
+            self.screen = "main"
+        elif self.screen == "lan" and button == 1:
+            self.lan.click(pos)
+
     def run(self):
         clock = pygame.time.Clock()
         while self.running:
@@ -813,8 +895,14 @@ class Game:
                     self.running = False
                 elif e.type == pygame.KEYDOWN:
                     self.on_key(e)
+                elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
+                    self.on_click(e.pos, e.button)
+                elif e.type == pygame.MOUSEMOTION:
+                    self.on_hover(e.pos)
                 elif e.type in (pygame.JOYHATMOTION, pygame.JOYBUTTONDOWN):
                     self.on_pad(e)
+            if self.screen == "lan":
+                self.lan.poll()
             self.update(dt)
             self.draw(dt)
             pygame.display.flip()

@@ -3,9 +3,9 @@
  "match": {
   "mode": 2,
   "humans": 1,
-  "bots": 1
+  "bots": 9
  },
- "name": "PLAYER",
+ "name": "9NIGHT",
  "speed": 24,
  "keys": {
   "up": 119,

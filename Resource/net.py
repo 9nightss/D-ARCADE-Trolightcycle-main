@@ -3,6 +3,7 @@ and draw what the host reports. Messages are one JSON object per line.
 For trusted home / office networks only: there is no password or encryption."""
 import json, socket
 import pygame
+import discovery
 
 MAX_BUFFER = 4_000_000
 STATE = ("name", "alive", "air", "shield", "boost", "points", "kills", "alive_time", "cooldown")
@@ -94,12 +95,30 @@ def make(t):
 
     class Host(NetBase):
         def __init__(self, port):
-            self.server = socket.create_server(("", port))
-            self.server.setblocking(False)
+            self.open_server(port)
+            super().__init__()
+
+        def open_server(self, port):
+            server = socket.create_server(("", port))
+            server.setblocking(False)
+            self.server, self.port = server, port
+            self.responder = discovery.Responder()
             self.links, self.seats, self.sent = [], [], []
             self.address = f"{local_ip()}  port {port}"
             self.lobby = True
-            super().__init__()
+
+        @classmethod
+        def enter(cls, game, port):
+            """Turn the running game into a host (from the LAN page)."""
+            before = game.__class__
+            game.__class__ = cls
+            try:
+                game.open_server(port)
+            except OSError:
+                game.__class__ = before
+                raise
+            game.god = False
+            game.reset()
 
         def roster(self):
             mode = modes.MODES[t.MATCH["mode"]]
@@ -169,6 +188,9 @@ def make(t):
                 link.send({"t": "tick", "p": state, "over": self.over, "result": self.result})
 
         def update(self, dt):
+            self.responder.poll({"host": t.PROFILE["name"], "port": self.port,
+                                 "mode": "POWER PLAY" if self.power else "PVP",
+                                 "players": 1 + sum(l.open for l in self.links)})
             try:
                 while len(self.links) < 9:
                     self.links.append(Link(self.server.accept()[0]))
@@ -206,11 +228,22 @@ def make(t):
 
     class Client(NetBase):
         def __init__(self, ip, port):
-            self.link = Link(socket.create_connection((ip, port), timeout=5))
-            self.started = False
+            link = Link(socket.create_connection((ip, port), timeout=5))
+            self.link, self.started = link, False
             super().__init__()
+            self.greet()
+
+        def greet(self):
             self.saved = (core.TICK_RATE, dict(t.MATCH))
             self.link.send({"t": "name", "name": t.PROFILE["name"]})
+
+        @classmethod
+        def enter(cls, game, ip, port):
+            link = Link(socket.create_connection((ip, port), timeout=3))
+            game.__class__ = cls
+            game.link, game.started, game.god = link, False, False
+            game.greet()
+            game.reset()
 
         def roster(self):
             if not self.started:
@@ -232,8 +265,10 @@ def make(t):
                 super().on_key(e)
             elif quote:
                 self.menu = True
+            elif self.screen:
+                super().on_key(e)
             elif e.key == pygame.K_ESCAPE:
-                self.running = False
+                self.lan.open()
             elif e.key == self.keys["restart"]:
                 return                                   # the host restarts rounds
             elif e.key in (self.keys[a] for a in ("cam_next", "cam_reset", "music", "minimap")):
@@ -307,4 +342,19 @@ def make(t):
             core.TICK_RATE = self.saved[0]
             t.MATCH.clear(); t.MATCH.update(self.saved[1])
 
-    return Host, Client
+    def leave(game):
+        """Stop hosting or disconnect, and become an ordinary game again."""
+        if isinstance(game, Host):
+            for link in game.links:
+                link.close()
+            game.server.close()
+            game.responder.close()
+        elif isinstance(game, Client):
+            game.link.close()
+            game.save_before_exit()
+        game.__class__ = t.Game
+        game.local = 0
+        game.reset()
+        game.front.in_progress = False
+
+    return Host, Client, leave

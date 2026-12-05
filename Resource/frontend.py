@@ -16,8 +16,7 @@ INFO = [
     "  P4  Numpad 8 4 5 6   /  Numpad 7, 9",
     "  P5+ gamepad D-pad    /  LB, A",
     "LAN",
-    "  python tron3d.py --host",
-    "  python tron3d.py --join <host address>",
+    "  Open LAN in the main menu. The tutorial there explains it.",
 ]
 
 
@@ -37,7 +36,7 @@ class FrontEnd:
         if mode == "POWER PLAY":
             rows.append(("bots", f"AI        {m['bots']}"))
         name = self.t.PROFILE["name"] + ("_" if self.editing else "")
-        return rows + [("name", f"NAME      {name}"), ("settings", "SETTINGS"),
+        return rows + [("name", f"NAME      {name}"), ("lan", "LAN"), ("settings", "SETTINGS"),
                        ("info", "INFO"), ("quit", "QUIT")]
 
     def open(self, in_progress):
@@ -46,6 +45,9 @@ class FrontEnd:
 
     def key(self, e):
         g, t, k = self.g, self.t, e.key
+        if g.screen == "lan":
+            g.lan.key(e)
+            return
         if g.screen == "info":
             if k in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_BACKSPACE):
                 g.screen = "main"
@@ -97,6 +99,8 @@ class FrontEnd:
             g.screen = None
         elif item == "name":
             self.editing = True
+        elif item == "lan":
+            g.lan.open()
         elif item == "settings":
             g.menu = True
         elif item == "info":
@@ -105,23 +109,26 @@ class FrontEnd:
             g.running = False
 
     def draw(self, o):
+        if self.g.screen == "lan":
+            self.g.lan.draw(o)
+            return
         red, pale = (255, 80, 60), (200, 235, 245)
         if self.g.screen == "info":
             o.surf.fill((0, 3, 8, 200))
             o.text("INFO", 36, 60, big=True)
             for i, line in enumerate(INFO):
                 o.text(line, 110 + i * 31, 60, red if not line.startswith(" ") else pale)
-            o.text("ESC back", 660, 60)
+            o.text("ESC or click to go back", 660, 60)
             return
         o.text("D-ARCADE", 60, 50, (120, 220, 255), big=True)
         o.text("LIGHTCYCLE", 105, 50, red, big=True)
         rows = self.rows()
         self.sel %= len(rows)
         for i, (_, label) in enumerate(rows):
-            o.text(("> " if i == self.sel else "  ") + label, 200 + i * 44, 50, red if i == self.sel else pale)
+            o.text(("> " if i == self.sel else "  ") + label, 190 + i * 42, 50, red if i == self.sel else pale)
         humans = self.g.humans
         wanted = self.t.MATCH["humans"]
         if len(rows) and self.t.MATCH["mode"] and wanted > humans:
             o.text(f"Only {humans} control seats here: connect gamepads or play over LAN", 625, 50, (255, 200, 90))
-        hint = "type a name, ENTER to confirm" if self.editing else "UP/DOWN select   LEFT/RIGHT change   ENTER confirm"
+        hint = "type a name, ENTER to confirm" if self.editing else "UP/DOWN select   LEFT/RIGHT change   ENTER confirm   or click"
         o.text(hint, 660, 50)
