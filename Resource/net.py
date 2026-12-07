@@ -6,7 +6,7 @@ import pygame
 import discovery
 
 MAX_BUFFER = 4_000_000
-STATE = ("name", "alive", "air", "shield", "boost", "points", "kills", "alive_time", "cooldown")
+STATE = ("name", "alive", "y", "shield", "boost", "points", "kills", "alive_time", "cooldown")
 
 
 class Link:
@@ -84,6 +84,8 @@ def make(t):
             action = next((a for a in names if self.keys[a] == k), None)
             if action:
                 return {"t": "steer", "a": action, "rel": self.relative()}
+            if k == self.keys["jump"]:
+                return {"t": "jump"}
             if pygame.K_1 <= k <= pygame.K_9:
                 return {"t": "use", "i": k - pygame.K_1}
 
@@ -171,6 +173,8 @@ def make(t):
                     d = core.Direction[a.upper()]
                     if d != last and not d.is_opposite(last):
                         p.input_queue.append(d)
+            elif msg.get("t") == "jump" and self.power:
+                modes.jump(core, p)
             elif msg.get("t") == "use" and self.power and type(msg.get("i")) is int and 0 <= msg["i"] < 9:
                 modes.use(core, p, msg["i"])
 
@@ -181,7 +185,8 @@ def make(t):
                 order = p.trail_order
                 keep = count and len(order) >= count and order[count - 1] == last
                 entry = {n: getattr(p, n) for n in STATE}
-                entry.update(pos=p.pos, dir=p.direction.name, reset=not keep, add=order[count if keep else 0:])
+                entry.update(pos=p.pos, dir=p.direction.name, reset=not keep, add=order[count if keep else 0:],
+                             addy=p.trail_ys[count if keep else 0:])
                 self.sent[i] = (len(order), order[-1] if order else None)
                 state.append(entry)
             for link in self.seats:
@@ -289,14 +294,15 @@ def make(t):
                 self.reset()
                 return
             for i, (p, s) in enumerate(zip(self.players, msg["p"])):
-                was, trail = p.alive, list(p.trail_order)
+                was, trail, old_y = p.alive, list(p.trail_order), p.y
                 for n in STATE:
                     setattr(p, n, t.clean_name(s[n]) if n == "name" else s[n])
+                p.y_prev = old_y
                 p.pos, p.direction = tuple(s["pos"]), core.Direction[s["dir"]]
                 if s["reset"]:
-                    p.trail.clear(); p.trail_order.clear()
+                    p.trail.clear(); p.trail_order.clear(); p.trail_ys = []
                 added = [tuple(c) for c in s["add"]]
-                p.trail.update(added); p.trail_order.extend(added)
+                p.trail.update(added); p.trail_order.extend(added); p.trail_ys.extend(s["addy"])
                 if was and not p.alive:
                     t.explode(self.shards, p, trail, t.COLORS[i])
             self.over, self.result = msg["over"], msg["result"]
@@ -315,8 +321,8 @@ def make(t):
             if not self.menu:
                 held = pygame.key.get_pressed()
                 axis = lambda a, b: int(held[self.keys[a]]) - int(held[self.keys[b]])
-                cfg[0] = (cfg[0] + axis("rot_right", "rot_left") * 90 * dt) % 360
-                cfg[1] = min(89, max(8, cfg[1] + axis("pitch_up", "pitch_down") * 45 * dt))
+                cfg[0] = (cfg[0] + axis("rot_right", "rot_left") * 90 * dt * t.turn_k()) % 360
+                cfg[1] = min(89, max(8, cfg[1] + axis("pitch_up", "pitch_down") * 45 * dt * t.turn_k()))
                 cfg[2] = min(300, max(5, cfg[2] + axis("zoom_out", "zoom_in") * 60 * dt))
             for shard in self.shards:
                 shard.update(dt)
